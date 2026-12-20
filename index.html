@@ -1,0 +1,374 @@
+import React, { useState } from "react";
+import {
+  Bus, Search, Calendar, MapPin, Armchair,
+  User, Phone, Ticket, RefreshCw, Printer,
+  CheckCircle, XCircle
+} from "lucide-react";
+import { request } from "./api";
+
+export default function App() {
+  const [origin, setOrigin] = useState("Cần Thơ");
+  const [destination, setDestination] = useState("TP. Hồ Chí Minh");
+  const [date, setDate] = useState(
+    new Date().toLocaleDateString("en-CA")
+  );
+
+  const [trips, setTrips] = useState([]);
+  const [trip, setTrip] = useState(null);
+  const [seats, setSeats] = useState([]);
+  const [selected, setSelected] = useState([])const [customer, setCustomer] = useState("");
+  const [phone, setPhone] = useState("");
+  const [payment, setPayment] = useState("cash");
+  const [booking, setBooking] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [message, setMessage] = useState("");
+
+  const money = value =>
+    Number(value || 0).toLocaleString("vi-VN") + " đ";
+
+  async function searchTrips(e) {
+    e.preventDefault();
+    setLoading(true);
+    setMessage("");
+    setTrip(null);setSelected([]);
+    setBooking(null);
+
+    try {
+      const params = new URLSearchParams({
+        origin, destination, date
+      });
+      const data = await request(`/trips?${params}`);
+      setTrips(data);
+      if (!data.length) setMessage("Không tìm thấy chuyến xe.");
+    } catch (e) {
+      setMessage(e.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function chooseTrip(item) {setTrip(item);
+    setSelected([]);
+    setBooking(null);
+    setMessage("");
+
+    try {
+      const data = await request(`/trips/${item.id}/seats`);
+      setSeats(data);
+    } catch (e) {
+      setMessage(e.message);
+    }
+  }
+
+  function toggleSeat(seat) {
+    if (seat.status !== "available") return;
+
+    setSelected(old =>
+      old.includes(seat.id)? old.filter(id => id !== seat.id)
+        : [...old, seat.id]
+    );
+  }
+
+  async function createBooking() {
+    if (!trip || !selected.length) {
+      setMessage("Vui lòng chọn ghế.");
+      return;
+    }
+
+    if (!customer.trim() || !phone.trim()) {
+      setMessage("Vui lòng nhập tên và số điện thoại.");
+      return;
+    }
+
+    setLoading(true);
+    setMessage("");try {
+      const result = await request("/bookings", {
+        method: "POST",
+        body: JSON.stringify({
+          tripId: trip.id,
+          seatIds: selected,
+          customerName: customer,
+          customerPhone: phone
+        })
+      });
+
+      setBooking({
+        ...result,
+        paymentMethod: payment
+      });
+
+      setMessage(
+        "Đã tạo đơn đặt vé. Vui lòng hoàn tất xác nhận thanh toán."
+      );
+
+      const updated = await request(`/trips/${trip.id}/seats`);
+      setSeats(updated);
+      setSelected([]);} catch (e) {
+      setMessage(e.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const total = selected.length * Number(trip?.ticket_price || 0);
+
+  return (
+    <div className="min-h-screen bg-slate-100 text-slate-800">
+
+      {/* HEADER */}
+      <header className="bg-blue-950 text-white shadow-lg">
+        <div className="max-w-7xl mx-auto px-5 py-4 flex justify-between items-center">
+          <div className="flex items-center gap-3">
+            <Bus size={34} className="text-orange-400"/>
+            <div>
+              <h1 className="text-2xl font-bold">
+                BUS TICKET PRO
+              </h1>
+              <p className="text-xs text-blue-200">HỆ THỐNG QUẢN LÝ BÁN VÉ XE KHÁCH
+              </p>
+            </div>
+          </div>
+          <div className="hidden md:block text-sm">
+            Phòng vé • Quản lý chuyến • Bán vé
+          </div>
+        </div>
+      </header>
+
+      <main className="max-w-7xl mx-auto p-4 md:p-6">
+
+        {/* SEARCH */}
+        <section className="bg-white rounded-xl shadow-sm border p-5">
+          <h2 className="font-bold text-lg mb-4">
+            <Search className="inline mr-2 text-blue-700"/>
+            TÌM KIẾM CHUYẾN XE
+          </h2>
+
+          <form onSubmit={searchTrips}
+            className="grid grid-cols-1 md:grid-cols-4 gap-4"><label className="text-sm font-semibold">
+              Điểm đi
+              <input value={origin}
+                onChange={e => setOrigin(e.target.value)}
+                className="block w-full border rounded-lg p-3 mt-2"
+                required/>
+            </label>
+
+            <label className="text-sm font-semibold">
+              Điểm đến
+              <input value={destination}
+                onChange={e => setDestination(e.target.value)}
+                className="block w-full border rounded-lg p-3 mt-2"
+                required/>
+            </label>
+
+            <label className="text-sm font-semibold">Ngày khởi hành
+              <input type="date" value={date}
+                min={new Date().toLocaleDateString("en-CA")}
+                onChange={e => setDate(e.target.value)}
+                className="block w-full border rounded-lg p-3 mt-2"
+                required/>
+            </label>
+
+            <button disabled={loading}
+              className="bg-blue-800 hover:bg-blue-900 text-white rounded-lg font-bold p-3 self-end">
+              <Search className="inline mr-2" size={18}/>
+              TÌM CHUYẾN XE
+            </button>
+          </form>
+        </section>
+
+        {/* MESSAGE */}
+        {message && (
+          <div className="bg-blue-50 text-blue-800 p-3 rounded-lg mt-4">{message}
+          </div>
+        )}
+
+        {/* TRIPS */}
+        <section className="mt-6 bg-white rounded-xl shadow-sm border p-5">
+          <h2 className="font-bold text-lg mb-4">
+            DANH SÁCH CHUYẾN XE
+          </h2>
+
+          {trips.length === 0 && (
+            <p className="text-slate-500">
+              Chưa có chuyến xe. Vui lòng tìm kiếm hành trình.
+            </p>
+          )}
+
+          <div className="grid gap-3">
+            {trips.map(item => (<div key={item.id}
+                className={`border rounded-xl p-4 flex flex-wrap justify-between items-center gap-4 ${
+                  trip?.id === item.id
+                    ? "border-blue-600 bg-blue-50"
+                    : "border-slate-200"
+                }`}>
+
+                <div>
+                  <div className="font-bold text-lg">
+                    {item.origin} → {item.destination}
+                  </div>
+                  <p className="text-sm text-slate-500 mt-1">
+                    <Bus size={15} className="inline mr-1"/>
+                    {item.bus_name} • {item.plate_number}</p>
+                  <p className="text-sm mt-1">
+                    <Calendar size={15} className="inline mr-1"/>
+                    {new Date(item.departure_time).toLocaleString("vi-VN")}
+                  </p>
+                  <p className="text-xs text-slate-500 mt-1">
+                    Chi nhánh: {item.branch_name}
+                  </p>
+                </div>
+
+                <div className="text-right">
+                  <div className="text-xl font-bold text-orange-600">
+                    {money(item.ticket_price)}
+                  </div>
+                  <button onClick={() => chooseTrip(item)}
+                    className="mt-2 bg-blue-800 text-white px-5 py-2 rounded-lg">Chọn chuyến
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* SEATS */}
+        {trip && (
+          <section className="mt-6 bg-white rounded-xl border shadow-sm p-5">
+            <h2 className="font-bold text-lg mb-2">
+              <Armchair className="inline mr-2 text-blue-700"/>
+              SƠ ĐỒ CHỌN GHẾ
+            </h2>
+
+            <p className="text-sm text-slate-500 mb-5">
+              {trip.origin} → {trip.destination} |
+              { " "}{trip.bus_name}</p>
+
+            <div className="flex flex-wrap gap-4 mb-5 text-sm">
+              <span><i className="inline-block w-4 h-4 bg-white border rounded mr-1"/> Ghế trống</span>
+              <span><i className="inline-block w-4 h-4 bg-blue-700 rounded mr-1"/> Đang chọn</span>
+              <span><i className="inline-block w-4 h-4 bg-red-400 rounded mr-1"/> Đã đặt</span>
+            </div>
+
+            <div className="max-w-xl mx-auto border-2 rounded-2xl p-5 bg-slate-50">
+              <div className="text-center border-b pb-4 mb-4 text-slate-500 font-semibold">
+                ĐẦU XE / TÀI XẾ
+              </div>
+
+              <div className="grid grid-cols-4 gap-3">
+                {seats.map(seat => {const active = selected.includes(seat.id);
+                  const unavailable = seat.status !== "available";
+
+                  return (
+                    <button key={seat.id}
+                      disabled={unavailable}
+                      onClick={() => toggleSeat(seat)}
+                      className={`rounded-lg border-2 p-3 font-bold text-sm ${
+                        active
+                          ? "bg-blue-700 text-white border-blue-700"
+                          : unavailable
+                            ? "bg-red-400 text-white border-red-400 cursor-not-allowed"
+                            : "bg-white border-slate-300 hover:border-blue-600"
+                      }`}>
+                      <Armchair size={18} className="mx-auto mb-1"/>
+                      {seat.seat_number}
+                    </button>
+                  );})}
+              </div>
+            </div>
+
+            <div className="mt-5 bg-blue-50 p-4 rounded-lg flex justify-between flex-wrap gap-3">
+              <div>
+                <p className="text-sm text-slate-600">Ghế đã chọn</p>
+                <b>{selected.length ? selected.map(id =>
+                  seats.find(s => s.id === id)?.seat_number
+                ).join(", ") : "Chưa chọn ghế"}</b>
+              </div>
+              <div className="text-right">
+                <p className="text-sm text-slate-600">Tổng tiền</p>
+                <b className="text-xl text-orange-600">{money(total)}</b>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* CUSTOMER */}
+        {trip && selected.length > 0 && (
+          <section className="mt-6 bg-white rounded-xl border shadow-sm p-5">
+            <h2 className="font-bold text-lg mb-4">
+              <User className="inline mr-2 text-blue-700"/>
+              THÔNG TIN KHÁCH HÀNG
+            </h2><div className="grid md:grid-cols-2 gap-4">
+              <label className="text-sm font-semibold">
+                Họ tên khách hàng
+                <input value={customer}
+                  onChange={e => setCustomer(e.target.value)}
+                  placeholder="Nhập họ và tên"
+                  className="block border w-full rounded-lg p-3 mt-2"/>
+              </label>
+
+              <label className="text-sm font-semibold">
+                Số điện thoại
+                <input value={phone}
+                  onChange={e => setPhone(e.target.value)}
+                  placeholder="Nhập số điện thoại"
+                  className="block border w-full rounded-lg p-3 mt-2"/>
+              </label>
+
+              <label className="text-sm font-semibold">
+                Hình thức thanh toán
+                <select value={payment}
+                  onChange={e => setPayment(e.target.value)}
+                  className="block border w-full rounded-lg p-3 mt-2">
+                  <option value="cash">Tiền mặt tại quầy</option>
+                  <option value="bank">Chuyển khoản ngân hàng</option>
+                  <option value="qr">Quét mã QR</option>
+                  <option value="vnpay">VNPay</option>
+                  <option value="momo">MoMo</option>
+                </select>
+              </label>
+            </div>
+
+            <button onClick={createBooking} disabled={loading}
+              className="w-full mt-5 bg-orange-500 hover:bg-orange-600 text-white rounded-lg p-4 font-bold">
+              <Ticket className="inline mr-2"/>
+              {loading ? "ĐANG XỬ LÝ..." : "XÁC NHẬN ĐẶT VÉ"}
+            </button>
+          </section>
+        )}{/* BOOKING RESULT */}
+        {booking && (
+          <section className="mt-6 bg-white rounded-xl border-2 border-green-500 p-5">
+            <h2 className="text-xl font-bold text-green-700">
+              <CheckCircle className="inline mr-2"/>
+              ĐÃ TẠO ĐƠN ĐẶT VÉ
+            </h2>
+
+            <div className="mt-4 space-y-2">
+              <p>Mã đặt vé: <b>{booking.bookingCode}</b></p>
+              <p>Tổng tiền: <b>{money(booking.totalAmount)}</b></p>
+              <p>Thanh toán: <b>Chờ xác nhận</b></p>
+            </div>
+
+            <div className="grid sm:grid-cols-2 md:grid-cols-3 gap-4 mt-5">
+              {booking.tickets?.map(ticket => (
+                <div key={ticket.id}
+                  className="border rounded-xl p-4 text-center">
+                  <img src={ticket.qrCode}
+                    alt="Mã QR vé"
+                    className="w-40 h-40 mx-auto"/>
+                  <p className="font-bold mt-2">Vé điện tử</p>
+                </div>
+              ))}
+            </div>
+
+            <button onClick={() => window.print()}
+              className="mt-5 bg-blue-800 text-white rounded-lg px-5 py-3">
+              <Printer className="inline mr-2" size={18}/>
+              In thông tin đặt vé
+            </button>
+          </section>
+        )}
+
+      </main>
+    </div>
+  );
+}
